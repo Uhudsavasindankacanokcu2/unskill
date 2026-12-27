@@ -88,3 +88,43 @@ func RenderMarkdown(rep scan.Report) string {
 	}
 	return b.String()
 }
+
+// RenderPRComment formats an idempotent GitHub Actions PR review comment body.
+func RenderPRComment(rep scan.Report, failOn string) string {
+	var b strings.Builder
+	verdict := "PASS"
+	if failOn != "" && rep.ExceedsThreshold(failOn) {
+		verdict = "FAIL"
+	} else if failOn == "" && (rep.Summary["critical"] > 0 || rep.Summary["high"] > 0) {
+		verdict = "FAIL"
+	}
+	b.WriteString("<!-- unskill-pr-comment -->\n")
+	fmt.Fprintf(&b, "### unskill Security Audit: `%s`\n\n", verdict)
+	fmt.Fprintf(&b, "Scanned **%d** agent/IDE files (%d skills, %d MCP servers, %d hooks) in `%s`.\n\n",
+		rep.FilesScanned, rep.SkillsFound, rep.MCPServers, rep.HooksFound, rep.Target)
+	fmt.Fprintf(&b, "| Critical | High | Medium | Low |\n| ---: | ---: | ---: | ---: |\n| %d | %d | %d | %d |\n\n",
+		rep.Summary["critical"], rep.Summary["high"], rep.Summary["medium"], rep.Summary["low"])
+	if len(rep.Findings) == 0 {
+		b.WriteString("No agent skill, MCP, or IDE workspace security hazards detected.\n")
+		return b.String()
+	}
+	b.WriteString("| Severity | Rule | Location | Summary |\n")
+	b.WriteString("| --- | --- | --- | --- |\n")
+	for _, f := range rep.Findings {
+		loc := f.File
+		if f.Line > 0 {
+			loc = fmt.Sprintf("%s:%d", f.File, f.Line)
+		}
+		fmt.Fprintf(&b, "| **%s** | `%s` | `%s` | %s |\n", strings.ToUpper(f.Severity), f.RuleID, loc, f.Title)
+	}
+	b.WriteString("\n<details>\n<summary>Remediation guidance</summary>\n\n")
+	for _, f := range rep.Findings {
+		loc := f.File
+		if f.Line > 0 {
+			loc = fmt.Sprintf("%s:%d", f.File, f.Line)
+		}
+		fmt.Fprintf(&b, "- **`%s`** (`%s`): %s\n", f.RuleID, loc, f.Remediation)
+	}
+	b.WriteString("\n</details>\n")
+	return b.String()
+}

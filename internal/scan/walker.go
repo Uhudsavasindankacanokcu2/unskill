@@ -25,6 +25,8 @@ const (
 	KindMCPConfig
 	KindSkillScript
 	KindDevContainer
+	KindZedTasks
+	KindZedSettings
 )
 
 // ClassifyPath determines how unskill should analyze a slash-normalized relative path.
@@ -35,7 +37,7 @@ func ClassifyPath(rel string) FileKind {
 
 	switch base {
 	case "skill.md", "agents.md", "claude.md", "gemini.md",
-		".cursorrules", ".windsurfrules", ".clinerules", "copilot-instructions.md":
+		".cursorrules", ".windsurfrules", ".clinerules", "copilot-instructions.md", ".rules":
 		return KindInstruction
 	case "readme.md":
 		return KindReadme
@@ -49,10 +51,24 @@ func ClassifyPath(rel string) FileKind {
 		return KindInstruction
 	}
 	if strings.HasPrefix(low, ".cursor/rules/") || strings.Contains(low, "/.cursor/rules/") ||
-		strings.HasPrefix(low, ".claude/commands/") || strings.Contains(low, "/.claude/commands/") {
+		strings.HasPrefix(low, ".claude/commands/") || strings.Contains(low, "/.claude/commands/") ||
+		strings.HasPrefix(low, ".aiassistant/rules/") || strings.Contains(low, "/.aiassistant/rules/") {
 		if strings.HasSuffix(low, ".md") || strings.HasSuffix(low, ".mdc") {
 			return KindInstruction
 		}
+	}
+	if low == ".junie/guidelines.md" || strings.HasSuffix(low, "/.junie/guidelines.md") {
+		return KindInstruction
+	}
+	if low == ".junie/mcp.json" || strings.HasSuffix(low, "/.junie/mcp.json") ||
+		((strings.HasPrefix(low, ".junie/mcp/") || strings.Contains(low, "/.junie/mcp/")) && strings.HasSuffix(low, ".json")) {
+		return KindMCPConfig
+	}
+	if low == ".zed/tasks.json" || strings.HasSuffix(low, "/.zed/tasks.json") {
+		return KindZedTasks
+	}
+	if low == ".zed/settings.json" || strings.HasSuffix(low, "/.zed/settings.json") {
+		return KindZedSettings
 	}
 	if low == ".vscode/tasks.json" || strings.HasSuffix(low, "/.vscode/tasks.json") || strings.HasSuffix(low, ".code-workspace") {
 		return KindVSCodeTasks
@@ -144,6 +160,14 @@ func InspectBytes(rel string, data []byte, rep *Report) {
 	case KindDevContainer:
 		f, n := AnalyzeDevContainer(norm, text)
 		rep.HooksFound += n
+		rep.Findings = append(rep.Findings, f...)
+	case KindZedTasks:
+		f, n := AnalyzeZedTasks(norm, text)
+		rep.HooksFound += n
+		rep.Findings = append(rep.Findings, f...)
+	case KindZedSettings:
+		f, n := AnalyzeZedSettings(norm, text)
+		rep.MCPServers += n
 		rep.Findings = append(rep.Findings, f...)
 	}
 }

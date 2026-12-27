@@ -1,6 +1,6 @@
 {
   "name": "unskill",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "description": "Pre-install security scanner for AI agent skills, MCP configs, DevContainers, IDE hooks, and Unicode prompt injection.",
   "logo": "assets/logo.svg"
 }

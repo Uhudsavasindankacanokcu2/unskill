@@ -22,8 +22,8 @@ Pre-install security scanner, Unicode prompt-injection detector, archive inspect
 
 Opening an unfamiliar repository in Cursor, VS Code, Claude Code, Codex, or Gemini CLI — or copying a third-party `SKILL.md` into `~/.claude` / `~/.agents` — pulls untrusted instructions, workspace tasks, and MCP definitions straight into your local environment:
 
-1. **Hidden prompt injection (`SKILL.md`, `CLAUDE.md`, `AGENTS.md`, `.cursorrules`, `README.md`):** detects Unicode Plane-14 ASCII tag smuggling (`U+E0000..U+E007F`, decoding the hidden text into evidence), zero-width and Bidi override controls, concealed HTML/Markdown comment directives, OAST/webhook exfil domains, decoded shell payloads, and credential-store harvesting instructions. Strip hidden control runes cleanly with `unskill sanitize --write`.
-2. **IDE, DevContainer & agent auto-exec hooks:** catches `.vscode/tasks.json` `"runOn": "folderOpen"` auto-execution, `.vscode/settings.json` `LD_PRELOAD`/`DYLD_INSERT_LIBRARIES`/`NODE_OPTIONS` or `${workspaceFolder}` binary hijacks, `.devcontainer/devcontainer.json` lifecycle commands and `--privileged` / `docker.sock` escapes, repo-local Claude `settings.json` and Cursor `hooks.json` shell/network hooks, and `.gitmodules` `ext::` / SSH option injection.
+1. **Hidden prompt injection (`SKILL.md`, `CLAUDE.md`, `AGENTS.md`, `.cursorrules`, `.rules`, `.junie/guidelines.md`, `.aiassistant/rules/*.md`, `README.md`):** detects Unicode Plane-14 ASCII tag smuggling (`U+E0000..U+E007F`, decoding the hidden text into evidence), zero-width and Bidi override controls, concealed HTML/Markdown comment directives, OAST/webhook exfil domains, decoded shell payloads, and credential-store harvesting instructions. Strip hidden control runes cleanly with `unskill sanitize --write`.
+2. **IDE, Zed, JetBrains Junie, DevContainer & agent auto-exec hooks:** catches `.vscode/tasks.json` `"runOn": "folderOpen"` auto-execution, `.vscode/settings.json` `LD_PRELOAD`/`DYLD_INSERT_LIBRARIES`/`NODE_OPTIONS` or `${workspaceFolder}` binary hijacks, `.zed/tasks.json` stealth shell/network tasks, `.zed/settings.json` `context_servers` and workspace LSP binary overrides, `.devcontainer/devcontainer.json` lifecycle commands and `--privileged` / `docker.sock` escapes, repo-local Claude `settings.json` and Cursor `hooks.json` shell/network hooks, and `.gitmodules` `ext::` / SSH option injection.
 3. **MCP configs & skill scripts:** inspects `.mcp.json` / `mcp.json` / `claude_desktop_config.json` for `sh -c` / `curl` shell wrappers, unpinned `npx`/`uvx`/`pipx` packages, plaintext non-loopback HTTP endpoints, and inline credential tokens, plus companion `.py`/`.sh`/`.js`/`.ts` scripts bundled inside skill trees.
 4. **Pre-clone archive & GitHub repo audit:** `unskill audit github.com/owner/repo` or `unskill audit bundle.zip` inspects archives strictly in memory (32 MiB cap, never writes to disk) and catches zip-slip / symlink-escape paths.
 5. **Rug-pull drift lockfile (`unskill lock` / `unskill verify`):** hashes every tracked agent instruction file, hook, task, MCP config, and skill script into `.unskill.lock` with optional Ed25519 signing (`--keygen`, `--sign`, `--pubkey`) so a silent upstream change fails CI or pre-commit immediately.
@@ -52,6 +52,7 @@ go install github.com/Uhudsavasindankacanokcu2/unskill/cmd/unskill@latest
 # Audit the current workspace (auto-loads .unskill.toml if present)
 unskill audit --fail-on high .
 unskill audit --github --config .unskill.toml .
+unskill audit --comment-body --fail-on high . > pr-comment.md
 
 # Start stdio JSON-RPC 2.0 MCP server for AI coding agents
 unskill mcp --dir .

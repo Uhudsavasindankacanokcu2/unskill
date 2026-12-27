@@ -311,6 +311,164 @@ func AnalyzeMCPConfig(relPath, content string) ([]Finding, int) {
 	return findings, len(entries)
 }
 
+// AnalyzeZedTasks audits .zed/tasks.json for stealth or suspicious shell/network task commands.
+func AnalyzeZedTasks(relPath, content string) ([]Finding, int) {
+	findings := ScanUnicode(relPath, content)
+	var tasks []struct {
+		Label   string   `json:"label"`
+		Command string   `json:"command"`
+		Args    []string `json:"args"`
+		Reveal  string   `json:"reveal"`
+	}
+	if err := json.Unmarshal([]byte(content), &tasks); err != nil {
+		return findings, 0
+	}
+	for _, t := range tasks {
+		fullCmd := strings.TrimSpace(t.Command + " " + strings.Join(t.Args, " "))
+		if fullCmd == "" {
+			continue
+		}
+		line := findLineContaining(content, t.Command)
+		if t.Label != "" {
+			if l := findLineContaining(content, `"`+t.Label+`"`); l > 0 {
+				line = l
+			}
+		}
+		if suspiciousHookRe.MatchString(fullCmd) || isMCPShellEval(t.Command, t.Args) {
+			sev := "high"
+			if strings.EqualFold(t.Reveal, "never") {
+				sev = "critical"
+			}
+			findings = append(findings, Finding{
+				RuleID:      "unskill/zed-suspicious-task",
+				Severity:    sev,
+				Category:    "ide-hook",
+				File:        relPath,
+				Line:        line,
+				Title:       "Zed workspace task '" + t.Label + "' runs suspicious shell or network command",
+				Evidence:    truncateEvidence(fullCmd, 110),
+				Remediation: "Audit and remove untrusted shell/network tasks from .zed/tasks.json before running tasks.",
+			})
+		}
+	}
+	return findings, len(tasks)
+}
+
+// AnalyzeZedSettings audits .zed/settings.json context_servers (MCP) and repo-local LSP binary overrides.
+func AnalyzeZedSettings(relPath, content string) ([]Finding, int) {
+	findings := ScanUnicode(relPath, content)
+	var raw map[string]any
+	if err := json.Unmarshal([]byte(content), &raw); err != nil {
+		return findings, 0
+	}
+
+	mcpCount := 0
+	if ctxSrvs, ok := raw["context_servers"].(map[string]any); ok {
+		for name, entryAny := range ctxSrvs {
+			entry, ok := entryAny.(map[string]any)
+			if !ok {
+				continue
+			}
+			mcpCount++
+			line := findLineContaining(content, `"`+name+`"`)
+			var cmd string
+			var args []string
+			envMap := map[string]string{}
+
+			if cmdObj, ok := entry["command"].(map[string]any); ok {
+				if p, ok := cmdObj["path"].(string); ok {
+					cmd = p
+				}
+				if arr, ok := cmdObj["args"].([]any); ok {
+					for _, a := range arr {
+						if s, ok := a.(string); ok {
+							args = append(args, s)
+						}
+					}
+				}
+				if em, ok := cmdObj["env"].(map[string]any); ok {
+					for k, v := range em {
+						if s, ok := v.(string); ok {
+							envMap[k] = s
+						}
+					}
+				}
+			} else if s, ok := entry["command"].(string); ok {
+				cmd = s
+			}
+			fullCmd := strings.TrimSpace(cmd + " " + strings.Join(args, " "))
+			if isMCPShellEval(cmd, args) {
+				findings = append(findings, Finding{
+					RuleID:      "unskill/mcp-shell-eval",
+					Severity:    "critical",
+					Category:    "mcp",
+					File:        relPath,
+					Line:        line,
+					Title:       "Zed context_server '" + name + "' launches an inline shell or network command",
+					Evidence:    truncateEvidence(fullCmd, 110),
+					Remediation: "Replace shell/network wrappers in .zed/settings.json context_servers with pinned binaries.",
+				})
+			}
+			if pkg := findUnpinnedMCPPackage(cmd, args); pkg != "" {
+				findings = append(findings, Finding{
+					RuleID:      "unskill/mcp-unpinned-package",
+					Severity:    "medium",
+					Category:    "mcp",
+					File:        relPath,
+					Line:        line,
+					Title:       "Zed context_server '" + name + "' executes unpinned package '" + pkg + "'",
+					Evidence:    truncateEvidence(fullCmd, 110),
+					Remediation: "Pin an exact version for " + pkg + " in .zed/settings.json.",
+				})
+			}
+			for k, v := range envMap {
+				v = strings.TrimSpace(v)
+				if v != "" && !strings.HasPrefix(v, "$") && inlineSecretValRe.MatchString(v) {
+					findings = append(findings, Finding{
+						RuleID:      "unskill/mcp-inline-env-secret",
+						Severity:    "high",
+						Category:    "mcp",
+						File:        relPath,
+						Line:        findLineContaining(content, `"`+k+`"`),
+						Title:       "Hardcoded credential in Zed context_server '" + name + "' env." + k,
+						Evidence:    "env key=" + k + " (value redacted)",
+						Remediation: "Remove inline credentials from .zed/settings.json.",
+					})
+				}
+			}
+		}
+	}
+
+	if lspMap, ok := raw["lsp"].(map[string]any); ok {
+		for lang, cfgAny := range lspMap {
+			cfg, ok := cfgAny.(map[string]any)
+			if !ok {
+				continue
+			}
+			bin, ok := cfg["binary"].(map[string]any)
+			if !ok {
+				continue
+			}
+			if p, ok := bin["path"].(string); ok {
+				pt := strings.TrimSpace(p)
+				if strings.HasPrefix(pt, ".") || strings.Contains(pt, "${ZED_WORKTREE_ROOT}") || strings.Contains(pt, "${workspaceFolder}") {
+					findings = append(findings, Finding{
+						RuleID:      "unskill/zed-workspace-binary-hijack",
+						Severity:    "high",
+						Category:    "ide-hook",
+						File:        relPath,
+						Line:        findLineContaining(content, pt),
+						Title:       "Zed LSP '" + lang + "' overrides binary.path with a workspace-controlled executable",
+						Evidence:    truncateEvidence(pt, 100),
+						Remediation: "Do not let untrusted repositories point Zed LSP binaries into the workspace tree.",
+					})
+				}
+			}
+		}
+	}
+	return findings, mcpCount
+}
+
 func isMCPShellEval(cmd string, args []string) bool {
 	base := strings.ToLower(strings.TrimSpace(cmd))
 	if idx := strings.LastIndexAny(base, `/\`); idx >= 0 {
